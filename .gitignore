@@ -38,3 +38,25 @@ out/
 
 ### Kotlin ###
 .kotlin
+
+
+# Maven
+target/
+!.mvn/wrapper/maven-wrapper.jar
+
+# Gradle
+.gradle/
+build/
+
+# IDE
+.idea/
+*.iml
+
+# Logs
+*.log
+hs_err_pid*.log
+replay_pid*.log
+
+# Env / secrets
+.env
+application-local.properties
