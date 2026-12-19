@@ -14,5 +14,6 @@ class Pharmacie(
     @Column(nullable = false) var latitude: Double,
     @Column(nullable = false) var longitude: Double,
     @Column(nullable = false) var telephone: String,
-    var photo: String? = null
+    var photo: String? = null,
+    var horaires: String? = null
 )

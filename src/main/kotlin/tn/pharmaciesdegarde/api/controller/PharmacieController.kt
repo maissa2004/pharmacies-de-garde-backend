@@ -1,5 +1,6 @@
 package tn.pharmaciesdegarde.api.controller
 
+import org.springframework.boot.context.properties.bind.Bindable.mapOf
 import org.springframework.http.ResponseEntity
 import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.PostMapping
@@ -33,6 +34,16 @@ class PharmacieController(
         }
     }
 
+    // US6 — fiche détaillée d'une pharmacie
+    @GetMapping("/pharmacies/{id}")
+    fun getById(@PathVariable id: Long): ResponseEntity<Any> =
+        pharmacieRepository.findById(id)
+            .map { ResponseEntity.ok(it) as ResponseEntity<Any> }
+            .orElseGet {
+                ResponseEntity.status(HttpStatus.NOT_FOUND)
+                    .body(mapOf("message" to "Pharmacie introuvable"))
+            }
+
     @PostMapping("/admin/pharmacies/import", consumes = [MediaType.MULTIPART_FORM_DATA_VALUE])
     fun importCsv(@RequestParam("file") file: MultipartFile): ResponseEntity<Map<String, Int>> {
         val lines = file.inputStream.bufferedReader().readLines()
@@ -53,7 +64,8 @@ class PharmacieController(
                         gouvernorat = cols[idx["gouvernorat"]!!].trim(),
                         latitude = cols[idx["latitude"]!!].trim().toDouble(),
                         longitude = cols[idx["longitude"]!!].trim().toDouble(),
-                        telephone = cols[idx["telephone"]!!].trim()
+                        telephone = cols[idx["telephone"]!!].trim(),
+                        horaires = idx["horaires"]?.let { cols.getOrNull(it)?.trim()?.ifBlank { null } }
                     )
                 )
                 inserted++
@@ -99,7 +111,8 @@ class PharmacieController(
                 latitude = r.latitude,
                 longitude = r.longitude,
                 telephone = telephone,
-                photo = r.photo?.trim()?.ifBlank { null }
+                photo = r.photo?.trim()?.ifBlank { null },
+                horaires = r.horaires?.trim()?.ifBlank { null }
             )
         )
         return ResponseEntity.status(HttpStatus.CREATED).body(saved)
@@ -152,6 +165,7 @@ class PharmacieController(
             pharmacie.latitude = lat
             pharmacie.longitude = lng
         }
+        pharmacie.horaires = r.horaires?.trim()?.ifBlank { null }
         return ResponseEntity.ok(pharmacieRepository.save(pharmacie))
     }
 

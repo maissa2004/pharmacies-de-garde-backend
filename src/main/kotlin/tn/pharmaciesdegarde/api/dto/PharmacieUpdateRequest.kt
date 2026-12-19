@@ -10,5 +10,6 @@ data class PharmacieUpdateRequest(
     val gouvernorat: String? = null,
     val latitude: Double? = null,
     val longitude: Double? = null,
-    val photo: String? = null
+    val photo: String? = null,
+    val horaires: String? = null
 )

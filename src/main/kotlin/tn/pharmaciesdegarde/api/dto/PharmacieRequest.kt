@@ -8,6 +8,7 @@ data class PharmacieRequest(
     val gouvernorat: String,
     val latitude: Double,
     val longitude: Double,
-    val photo: String? = null
+    val photo: String? = null,
+    val horaires: String? = null
 )
 
