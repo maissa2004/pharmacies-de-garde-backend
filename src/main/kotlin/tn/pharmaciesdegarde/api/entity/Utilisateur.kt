@@ -16,5 +16,6 @@ class Utilisateur(
     @Column(nullable = false) var statut: StatutCompte = StatutCompte.VALIDE,
     var numeroAutorisation: String? = null,
     var justificatif: String? = null,
-    var motifRefus: String? = null
+    var motifRefus: String? = null,
+    var pharmacieId: Long? = null
 )

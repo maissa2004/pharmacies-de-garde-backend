@@ -13,4 +13,5 @@ interface GardeRepository : JpaRepository<Garde, Long> {
     ): Boolean
 
     fun findAllByOrderByDateDebut(): List<Garde>
+    fun findByPharmacieIdOrderByDateDebut(pharmacieId: Long): List<Garde>
 }
