@@ -6,6 +6,7 @@ import org.springframework.security.crypto.password.PasswordEncoder
 import org.springframework.stereotype.Component
 import tn.pharmaciesdegarde.api.repository.UtilisateurRepository
 import tn.pharmaciesdegarde.api.entity.Role
+import tn.pharmaciesdegarde.api.entity.StatutCompte
 import tn.pharmaciesdegarde.api.entity.Utilisateur
 @Component
 class AdminSeeder(
@@ -22,7 +23,8 @@ class AdminSeeder(
                     email = email,
                     passwordHash = passwordEncoder.encode(password)!!,
                     nom = "Administrateur",
-                    role = Role.ADMIN
+                    role = Role.ADMIN,
+                    statut = StatutCompte.VALIDE
                 )
             )
             println("Admin créé : $email")

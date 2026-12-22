@@ -1,5 +1,6 @@
 package tn.pharmaciesdegarde.api.controller
 
+import org.springframework.boot.context.properties.bind.Bindable.mapOf
 import org.springframework.dao.DataIntegrityViolationException
 import org.springframework.http.HttpStatus
 import org.springframework.http.ResponseEntity
@@ -10,12 +11,20 @@ import org.springframework.web.bind.annotation.RequestMapping
 import org.springframework.web.bind.annotation.RestController
 import tn.pharmaciesdegarde.api.config.JwtService
 import tn.pharmaciesdegarde.api.entity.Role
+import tn.pharmaciesdegarde.api.entity.StatutCompte
 import tn.pharmaciesdegarde.api.entity.Utilisateur
 import tn.pharmaciesdegarde.api.repository.UtilisateurRepository
 
 data class LoginRequest(val email: String, val password: String)
 data class LoginResponse(val token: String, val email: String, val nom: String, val role: String)
 data class RegisterRequest(val nom: String, val email: String, val password: String)
+data class RegisterPharmacienRequest(
+    val nom: String,
+    val email: String,
+    val password: String,
+    val numeroAutorisation: String,
+    val justificatif: String?
+)
 
 private val EMAIL_REGEX = Regex("^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}$")
 
@@ -34,6 +43,18 @@ class AuthController(
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
                 .body(mapOf("message" to "Email ou mot de passe incorrect"))
         }
+
+        // Blocage pharmacien non validé
+        if (user.role == Role.PHARMACIEN) {
+            when (user.statut) {
+                StatutCompte.EN_ATTENTE -> return ResponseEntity.status(HttpStatus.FORBIDDEN)
+                    .body(mapOf("message" to "Votre compte pharmacien est en attente de validation par l'administrateur."))
+                StatutCompte.REFUSE -> return ResponseEntity.status(HttpStatus.FORBIDDEN)
+                    .body(mapOf("message" to "Votre demande a été refusée." + (user.motifRefus?.let { " Motif : $it" } ?: "")))
+                StatutCompte.VALIDE -> { /* OK */ }
+            }
+        }
+
         val token = jwtService.generateToken(user.email, user.role.name)
         return ResponseEntity.ok(LoginResponse(token, user.email, user.nom, user.role.name))
     }
@@ -61,7 +82,8 @@ class AuthController(
                     email = email,
                     passwordHash = passwordEncoder.encode(r.password)!!,
                     nom = nom,
-                    role = Role.UTILISATEUR
+                    role = Role.UTILISATEUR,
+                    statut = StatutCompte.VALIDE
                 )
             )
         } catch (e: DataIntegrityViolationException) {
@@ -71,6 +93,51 @@ class AuthController(
         val token = jwtService.generateToken(user.email, user.role.name)
         return ResponseEntity.status(HttpStatus.CREATED)
             .body(LoginResponse(token, user.email, user.nom, user.role.name))
+    }
+
+    @PostMapping("/register-pharmacien")
+    fun registerPharmacien(@RequestBody r: RegisterPharmacienRequest): ResponseEntity<Any> {
+        val nom = r.nom.trim()
+        val email = r.email.trim().lowercase()
+        val num = r.numeroAutorisation.trim()
+        val just = r.justificatif?.trim()?.ifBlank { null }
+
+        if (nom.length !in 2..100)
+            return error(HttpStatus.BAD_REQUEST, "Le nom doit contenir entre 2 et 100 caractères")
+        if (email.length > 254 || !EMAIL_REGEX.matches(email))
+            return error(HttpStatus.BAD_REQUEST, "Adresse e-mail invalide")
+        if (r.password.length < 8)
+            return error(HttpStatus.BAD_REQUEST, "Le mot de passe doit contenir 8 caractères minimum")
+        if (r.password.toByteArray().size > 72)
+            return error(HttpStatus.BAD_REQUEST, "Le mot de passe est trop long (72 caractères maximum)")
+        if (num.isBlank())
+            return error(HttpStatus.BAD_REQUEST, "Le numéro d'autorisation est obligatoire")
+
+        if (utilisateurRepository.findByEmail(email) != null)
+            return error(HttpStatus.CONFLICT, "Cet email est déjà utilisé")
+
+        val user = try {
+            utilisateurRepository.save(
+                Utilisateur(
+                    email = email,
+                    passwordHash = passwordEncoder.encode(r.password)!!,
+                    nom = nom,
+                    role = Role.PHARMACIEN,
+                    statut = StatutCompte.EN_ATTENTE,
+                    numeroAutorisation = num,
+                    justificatif = just
+                )
+            )
+        } catch (e: DataIntegrityViolationException) {
+            return error(HttpStatus.CONFLICT, "Cet email est déjà utilisé")
+        }
+
+        return ResponseEntity.status(HttpStatus.CREATED).body(
+            mapOf(
+                "message" to "Votre demande a été envoyée. Un administrateur doit la valider avant que vous puissiez vous connecter.",
+                "email" to user.email
+            )
+        )
     }
 
     private fun error(status: HttpStatus, message: String): ResponseEntity<Any> =

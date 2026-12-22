@@ -11,5 +11,10 @@ class Utilisateur(
     @Column(nullable = false) var passwordHash: String,
     @Column(nullable = false) var nom: String = "",
     @Enumerated(EnumType.STRING)
-    @Column(nullable = false) var role: Role = Role.UTILISATEUR
+    @Column(nullable = false) var role: Role = Role.UTILISATEUR,
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false) var statut: StatutCompte = StatutCompte.VALIDE,
+    var numeroAutorisation: String? = null,
+    var justificatif: String? = null,
+    var motifRefus: String? = null
 )
