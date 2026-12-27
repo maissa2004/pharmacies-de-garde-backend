@@ -18,31 +18,31 @@ import org.springframework.web.bind.annotation.DeleteMapping
 import org.springframework.web.bind.annotation.PathVariable
 import org.springframework.web.bind.annotation.PutMapping
 import tn.pharmaciesdegarde.api.dto.PharmacieUpdateRequest
+import tn.pharmaciesdegarde.api.service.FiabiliteService
 
 
 @RestController
 @RequestMapping("/api")
 class PharmacieController(
-    private val pharmacieRepository: PharmacieRepository
+    private val pharmacieRepository: PharmacieRepository,
+    private val fiabiliteService: FiabiliteService
 ) {
     @GetMapping("/pharmacies")
     fun getPharmacies(@RequestParam(required = false) ville: String?): List<Pharmacie> {
-        return if (ville.isNullOrBlank()) {
-            pharmacieRepository.findAll()
-        } else {
-            pharmacieRepository.findByVille(ville)
-        }
+        val list = if (ville.isNullOrBlank()) pharmacieRepository.findAll()
+        else pharmacieRepository.findByVille(ville)
+        fiabiliteService.appliquer(list)
+        return list
     }
 
-    // US6 — fiche détaillée d'une pharmacie
     @GetMapping("/pharmacies/{id}")
-    fun getById(@PathVariable id: Long): ResponseEntity<Any> =
-        pharmacieRepository.findById(id)
-            .map { ResponseEntity.ok(it) as ResponseEntity<Any> }
-            .orElseGet {
-                ResponseEntity.status(HttpStatus.NOT_FOUND)
-                    .body(mapOf("message" to "Pharmacie introuvable"))
-            }
+    fun getById(@PathVariable id: Long): ResponseEntity<Any> {
+        val p = pharmacieRepository.findById(id).orElse(null)
+            ?: return ResponseEntity.status(HttpStatus.NOT_FOUND)
+                .body(mapOf("message" to "Pharmacie introuvable"))
+        fiabiliteService.appliquer(listOf(p))
+        return ResponseEntity.ok(p)
+    }
 
     @PostMapping("/admin/pharmacies/import", consumes = [MediaType.MULTIPART_FORM_DATA_VALUE])
     fun importCsv(@RequestParam("file") file: MultipartFile): ResponseEntity<Map<String, Int>> {

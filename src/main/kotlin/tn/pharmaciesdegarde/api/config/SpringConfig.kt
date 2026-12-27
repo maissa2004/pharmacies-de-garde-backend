@@ -10,7 +10,7 @@ import org.springframework.security.crypto.password.PasswordEncoder
 import org.springframework.security.web.SecurityFilterChain
 import org.springframework.security.web.authentication.HttpStatusEntryPoint
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter
-
+import org.springframework.http.HttpMethod
 @Configuration
 class SecurityConfig(private val jwtAuthFilter: JwtAuthFilter) {
 
@@ -27,6 +27,7 @@ class SecurityConfig(private val jwtAuthFilter: JwtAuthFilter) {
                 auth.requestMatchers("/api/auth/**").permitAll()
                 auth.requestMatchers("/api/admin/**").hasRole("ADMIN")
                 auth.requestMatchers("/api/pharmacien/**").hasRole("PHARMACIEN")
+                auth.requestMatchers(HttpMethod.POST, "/api/pharmacies/*/signalements").authenticated()
                 auth.anyRequest().permitAll() // la liste des pharmacies reste publique
             }
             .addFilterBefore(jwtAuthFilter, UsernamePasswordAuthenticationFilter::class.java)

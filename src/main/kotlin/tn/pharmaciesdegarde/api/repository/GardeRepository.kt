@@ -14,4 +14,8 @@ interface GardeRepository : JpaRepository<Garde, Long> {
 
     fun findAllByOrderByDateDebut(): List<Garde>
     fun findByPharmacieIdOrderByDateDebut(pharmacieId: Long): List<Garde>
+
+    fun findByDateDebutLessThanEqualAndDateFinGreaterThanEqual(
+        debut: LocalDateTime, fin: LocalDateTime
+    ): List<Garde>
 }

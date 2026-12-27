@@ -16,4 +16,7 @@ class Pharmacie(
     @Column(nullable = false) var telephone: String,
     var photo: String? = null,
     var horaires: String? = null
-)
+) {
+    @jakarta.persistence.Transient
+    var statut: StatutFiabilite = StatutFiabilite.NON_CONFIRMEE
+}

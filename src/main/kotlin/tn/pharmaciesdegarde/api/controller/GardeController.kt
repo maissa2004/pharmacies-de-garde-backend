@@ -8,19 +8,25 @@ import tn.pharmaciesdegarde.api.entity.Garde
 import tn.pharmaciesdegarde.api.repository.GardeRepository
 import tn.pharmaciesdegarde.api.repository.PharmacieRepository
 import tn.pharmaciesdegarde.api.service.GardeRules
+import tn.pharmaciesdegarde.api.service.FiabiliteService
+
 
 @RestController
 @RequestMapping("/api")
 class GardeController(
     private val gardeRepository: GardeRepository,
-    private val pharmacieRepository: PharmacieRepository
+    private val pharmacieRepository: PharmacieRepository,
+    private val fiabiliteService: FiabiliteService
+
 ) {
     // Planning d'une région
     @GetMapping("/gardes")
-    fun getGardes(@RequestParam(required = false) gouvernorat: String?): List<Garde> =
-        if (gouvernorat.isNullOrBlank()) gardeRepository.findAllByOrderByDateDebut()
+    fun getGardes(@RequestParam(required = false) gouvernorat: String?): List<Garde> {
+        val gardes = if (gouvernorat.isNullOrBlank()) gardeRepository.findAllByOrderByDateDebut()
         else gardeRepository.findByPharmacieGouvernoratIgnoreCaseOrderByDateDebut(gouvernorat.trim())
-
+        fiabiliteService.appliquer(gardes.map { it.pharmacie })
+        return gardes
+    }
     @PostMapping("/admin/gardes")
     fun create(@RequestBody r: GardeRequest): ResponseEntity<Any> {
         val pharmacie = pharmacieRepository.findById(r.pharmacieId).orElse(null)
