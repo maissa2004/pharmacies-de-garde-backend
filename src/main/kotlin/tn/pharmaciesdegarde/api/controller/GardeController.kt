@@ -60,4 +60,42 @@ class GardeController(
         )
         return ResponseEntity.status(HttpStatus.CREATED).body(saved)
     }
+
+
+    @PutMapping("/admin/gardes/{id}")
+    fun update(@PathVariable id: Long, @RequestBody r: GardeRequest): ResponseEntity<Any> {
+        fun refus(status: HttpStatus, message: String): ResponseEntity<Any> =
+            ResponseEntity.status(status).body(mapOf("message" to message))
+
+        val garde = gardeRepository.findById(id).orElse(null)
+            ?: return refus(HttpStatus.NOT_FOUND, "Garde introuvable")
+        val pharmacie = pharmacieRepository.findById(r.pharmacieId).orElse(null)
+            ?: return refus(HttpStatus.NOT_FOUND, "Pharmacie introuvable")
+        if (!pharmacie.gouvernorat.equals(r.gouvernorat.trim(), ignoreCase = true))
+            return refus(HttpStatus.BAD_REQUEST, "Cette pharmacie n'appartient pas à la région sélectionnée")
+        if (!r.dateFin.isAfter(r.dateDebut))
+            return refus(HttpStatus.BAD_REQUEST, "La date de fin doit être postérieure à la date de début")
+        GardeRules.validate(r.type, r.dateDebut, r.dateFin)?.let { return refus(HttpStatus.BAD_REQUEST, it) }
+        // on ignore la garde en cours de modification
+        if (gardeRepository.existsByPharmacieIdAndDateDebutLessThanAndDateFinGreaterThanAndIdNot(
+                r.pharmacieId, r.dateFin, r.dateDebut, id))
+            return refus(HttpStatus.CONFLICT, "Cette pharmacie a déjà une garde sur cette période")
+
+        garde.pharmacie = pharmacie
+        garde.dateDebut = r.dateDebut
+        garde.dateFin = r.dateFin
+        garde.type = r.type
+        val saved = gardeRepository.save(garde)
+        fiabiliteService.appliquer(listOf(saved.pharmacie))
+        return ResponseEntity.ok(saved)
+    }
+
+    @DeleteMapping("/admin/gardes/{id}")
+    fun delete(@PathVariable id: Long): ResponseEntity<Any> {
+        if (!gardeRepository.existsById(id))
+            return ResponseEntity.status(HttpStatus.NOT_FOUND)
+                .body(mapOf("message" to "Cette garde n'existe plus"))
+        gardeRepository.deleteById(id)
+        return ResponseEntity.noContent().build()
+    }
 }

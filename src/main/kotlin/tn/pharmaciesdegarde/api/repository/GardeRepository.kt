@@ -18,4 +18,8 @@ interface GardeRepository : JpaRepository<Garde, Long> {
     fun findByDateDebutLessThanEqualAndDateFinGreaterThanEqual(
         debut: LocalDateTime, fin: LocalDateTime
     ): List<Garde>
+
+    fun existsByPharmacieIdAndDateDebutLessThanAndDateFinGreaterThanAndIdNot(
+        pharmacieId: Long, fin: LocalDateTime, debut: LocalDateTime, id: Long
+    ): Boolean
 }
