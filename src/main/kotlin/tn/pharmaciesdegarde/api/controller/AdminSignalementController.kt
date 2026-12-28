@@ -8,6 +8,8 @@ import tn.pharmaciesdegarde.api.repository.PharmacieRepository
 import tn.pharmaciesdegarde.api.repository.SignalementPharmacieRepository
 import java.time.LocalDateTime
 
+import org.springframework.transaction.annotation.Transactional
+import tn.pharmaciesdegarde.api.entity.SignalementPharmacie
 data class SignalementAdminDto(
     val id: Long,
     val pharmacieNom: String,
@@ -48,25 +50,52 @@ class AdminSignalementController(
     }
 
     @PostMapping("/{id}/confirmer")
+    @Transactional
     fun confirmer(@PathVariable id: Long): ResponseEntity<Any> {
         val s = signalementRepository.findById(id).orElse(null)
-            ?: return ResponseEntity.status(HttpStatus.NOT_FOUND)
-                .body(mapOf("message" to "Signalement introuvable"))
+            ?: return reponse(HttpStatus.NOT_FOUND, "Signalement introuvable")
+        val now = LocalDateTime.now()
         if (s.expire || s.invalide)
-            return ResponseEntity.status(HttpStatus.CONFLICT)
-                .body(mapOf("message" to "Ce signalement n'est plus valable"))
-        s.confirmeLe = LocalDateTime.now()
-        signalementRepository.save(s)
-        return ResponseEntity.ok(mapOf("message" to "Signalement confirmé"))
+            return reponse(HttpStatus.CONFLICT, "Ce signalement n'est plus valable")
+        if (s.debut?.isAfter(now) == true)
+            return reponse(HttpStatus.CONFLICT, "Cette déclaration n'a pas encore commencé")
+
+        s.confirmeLe = now
+        val contraires = avisUtilisateurs(s.pharmacieId)
+            .filter { it.type != s.type && !it.invalide }
+        contraires.forEach { it.invalide = true }
+
+        signalementRepository.saveAll(contraires + s)
+        return reponse(HttpStatus.OK, "Signalement confirmé")
     }
 
     @PostMapping("/{id}/invalider")
+    @Transactional
     fun invalider(@PathVariable id: Long): ResponseEntity<Any> {
         val s = signalementRepository.findById(id).orElse(null)
-            ?: return ResponseEntity.status(HttpStatus.NOT_FOUND)
-                .body(mapOf("message" to "Signalement introuvable"))
+            ?: return reponse(HttpStatus.NOT_FOUND, "Signalement introuvable")
+        if (s.invalide)
+            return reponse(HttpStatus.CONFLICT, "Ce signalement est déjà invalidé")
+
         s.invalide = true
-        signalementRepository.save(s)
-        return ResponseEntity.ok(mapOf("message" to "Signalement invalidé"))
+        val now = LocalDateTime.now()
+        // pas de cascade pour un signalement expiré ou une déclaration future
+        val contraires =
+            if (s.expire || s.debut?.isAfter(now) == true) emptyList()
+            else avisUtilisateurs(s.pharmacieId)
+                .distinctBy { it.emailUtilisateur }   // seulement le dernier avis de chacun
+                .filter { it.type != s.type && !it.invalide }
+        contraires.forEach { it.confirmeLe = now }
+
+        signalementRepository.saveAll(contraires + s)
+        return reponse(HttpStatus.OK, "Signalement invalidé")
     }
+
+    // avis non expirés des utilisateurs, du plus récent au plus ancien
+    private fun avisUtilisateurs(pharmacieId: Long): List<SignalementPharmacie> =
+        signalementRepository.findByExpireFalseOrderByDateDesc()
+            .filter { it.pharmacieId == pharmacieId && it.roleAuteur == Role.UTILISATEUR }
+
+    private fun reponse(status: HttpStatus, message: String): ResponseEntity<Any> =
+        ResponseEntity.status(status).body(mapOf("message" to message))
 }

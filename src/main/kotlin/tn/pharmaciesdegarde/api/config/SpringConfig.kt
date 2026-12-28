@@ -28,6 +28,8 @@ class SecurityConfig(private val jwtAuthFilter: JwtAuthFilter) {
                 auth.requestMatchers("/api/admin/**").hasRole("ADMIN")
                 auth.requestMatchers("/api/pharmacien/**").hasRole("PHARMACIEN")
                 auth.requestMatchers(HttpMethod.POST, "/api/pharmacies/*/signalements").authenticated()
+                auth.requestMatchers(HttpMethod.POST, "/api/pharmacies/*/erreurs").authenticated()   // à ajouter
+                auth.requestMatchers("/api/favoris/**").authenticated()
                 auth.anyRequest().permitAll() // la liste des pharmacies reste publique
             }
             .addFilterBefore(jwtAuthFilter, UsernamePasswordAuthenticationFilter::class.java)
