@@ -1,6 +1,7 @@
 package tn.pharmaciesdegarde.api.entity
 
 import jakarta.persistence.*
+import java.time.LocalDateTime
 
 @Entity
 @Table(name = "pharmacie")
@@ -19,4 +20,14 @@ class Pharmacie(
 ) {
     @jakarta.persistence.Transient
     var statut: StatutFiabilite = StatutFiabilite.NON_CONFIRMEE
+
+    // fin de la déclaration du pharmacien, calculée, non enregistrée
+    @jakarta.persistence.Transient
+    var statutJusqua: LocalDateTime? = null
+
+    @jakarta.persistence.Transient
+    var confiance: String = "FAIBLE"
+
+    @jakarta.persistence.Transient
+    var verificationRequise: Boolean = false
 }

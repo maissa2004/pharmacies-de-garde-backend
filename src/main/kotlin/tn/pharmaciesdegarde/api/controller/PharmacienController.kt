@@ -7,9 +7,14 @@ import org.springframework.web.bind.annotation.*
 import tn.pharmaciesdegarde.api.dto.PharmacieUpdateRequest
 import tn.pharmaciesdegarde.api.entity.Pharmacie
 import tn.pharmaciesdegarde.api.entity.Role
+import tn.pharmaciesdegarde.api.entity.SignalementPharmacie
+import tn.pharmaciesdegarde.api.entity.StatutCompte
+import tn.pharmaciesdegarde.api.entity.TypeSignalementPharmacie
 import tn.pharmaciesdegarde.api.repository.GardeRepository
 import tn.pharmaciesdegarde.api.repository.PharmacieRepository
+import tn.pharmaciesdegarde.api.repository.SignalementPharmacieRepository
 import tn.pharmaciesdegarde.api.repository.UtilisateurRepository
+import tn.pharmaciesdegarde.api.service.FiabiliteService
 
 data class PharmacieLieeDto(
     val id: Long,
@@ -21,7 +26,8 @@ data class PharmacieLieeDto(
     val longitude: Double,
     val telephone: String,
     val photo: String? = null,
-    val horaires: String? = null
+    val horaires: String? = null,
+    val statut: String
 )
 
 @RestController
@@ -29,7 +35,9 @@ data class PharmacieLieeDto(
 class PharmacienController(
     private val utilisateurRepository: UtilisateurRepository,
     private val pharmacieRepository: PharmacieRepository,
-    private val gardeRepository: GardeRepository
+    private val gardeRepository: GardeRepository,
+    private val signalementRepository: SignalementPharmacieRepository,
+    private val fiabiliteService: FiabiliteService
 ) {
 
     private fun currentEmail(): String? =
@@ -48,6 +56,7 @@ class PharmacienController(
                 .body(mapOf("message" to "Aucune pharmacie associée à votre compte"))
         val pharmacie = pharmacieRepository.findById(pid).orElse(null)
             ?: return ResponseEntity.status(HttpStatus.NOT_FOUND).body(mapOf("message" to "Pharmacie introuvable"))
+        fiabiliteService.appliquer(listOf(pharmacie))
         return ResponseEntity.ok(pharmacie.toDto())
     }
 
@@ -78,7 +87,10 @@ class PharmacienController(
         pharmacie.telephone = telephone
         r.horaires?.trim()?.ifBlank { null }?.let { pharmacie.horaires = it }
         r.photo?.trim()?.ifBlank { null }?.let { pharmacie.photo = it }
-        return ResponseEntity.ok(pharmacieRepository.save(pharmacie).toDto())
+
+        val saved = pharmacieRepository.save(pharmacie)
+        fiabiliteService.appliquer(listOf(saved))
+        return ResponseEntity.ok(saved.toDto())
     }
 
     // ─── B+4 : Mes gardes ───
@@ -89,12 +101,34 @@ class PharmacienController(
         val pid = user.pharmacieId
             ?: return ResponseEntity.ok(emptyList<Any>())
         val gardes = gardeRepository.findByPharmacieIdOrderByDateDebut(pid)
+        fiabiliteService.appliquer(gardes.map { it.pharmacie })
         return ResponseEntity.ok(gardes)
+    }
+
+    // ─── Confirmer que ma pharmacie est ouverte ───
+    @PostMapping("/ma-pharmacie/confirmer-ouverture")
+    fun confirmerOuverture(): ResponseEntity<Any> {
+        val user = currentPharmacien()
+            ?: return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(mapOf("message" to "Non authentifié"))
+        if (user.statut != StatutCompte.VALIDE)
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).body(mapOf("message" to "Compte non validé"))
+        val pid = user.pharmacieId
+            ?: return ResponseEntity.status(HttpStatus.NOT_FOUND)
+                .body(mapOf("message" to "Aucune pharmacie associée"))
+
+        signalementRepository.save(
+            SignalementPharmacie(
+                pharmacieId = pid, emailUtilisateur = user.email,
+                type = TypeSignalementPharmacie.OUVERTE, roleAuteur = Role.PHARMACIEN
+            )
+        )
+        return ResponseEntity.status(HttpStatus.CREATED)
+            .body(mapOf("message" to "Ouverture confirmée pour 3 heures"))
     }
 
     private fun Pharmacie.toDto() = PharmacieLieeDto(
         id = id!!, nom = nom, adresse = adresse, ville = ville, gouvernorat = gouvernorat,
         latitude = latitude, longitude = longitude, telephone = telephone,
-        photo = photo, horaires = horaires
+        photo = photo, horaires = horaires, statut = statut.name
     )
 }
