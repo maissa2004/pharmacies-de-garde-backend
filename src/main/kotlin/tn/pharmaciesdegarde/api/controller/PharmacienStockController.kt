@@ -1,5 +1,7 @@
 package tn.pharmaciesdegarde.api.controller
 
+import jakarta.transaction.Transactional
+import org.springframework.context.ApplicationEventPublisher
 import org.springframework.http.HttpStatus
 import org.springframework.http.ResponseEntity
 import org.springframework.security.core.context.SecurityContextHolder
@@ -13,6 +15,7 @@ import tn.pharmaciesdegarde.api.repository.MedicamentRepository
 import tn.pharmaciesdegarde.api.repository.MouvementStockRepository
 import tn.pharmaciesdegarde.api.repository.StockRepository
 import tn.pharmaciesdegarde.api.repository.UtilisateurRepository
+import tn.pharmaciesdegarde.api.service.StockReapprovisionne
 
 @RestController
 @RequestMapping("/api/pharmacien/stock")
@@ -20,7 +23,8 @@ class PharmacienStockController(
     private val utilisateurRepository: UtilisateurRepository,
     private val medicamentRepository: MedicamentRepository,
     private val stockRepository: StockRepository,
-    private val mouvementRepository: MouvementStockRepository
+    private val mouvementRepository: MouvementStockRepository,
+    private val events: ApplicationEventPublisher
 ) {
 
     private fun currentPharmacieId(): Long? {
@@ -34,17 +38,11 @@ class PharmacienStockController(
         val pid = currentPharmacieId()
             ?: return ResponseEntity.status(HttpStatus.NOT_FOUND).body(mapOf("message" to "Aucune pharmacie associée"))
         val stocks = stockRepository.findByPharmacieId(pid)
-        val items = stocks.mapNotNull { s ->
-            val m = medicamentRepository.findById(s.medicamentId).orElse(null) ?: return@mapNotNull null
-            StockItemDto(
-                medicamentId = m.id!!, nomCommercial = m.nomCommercial, nomGenerique = m.nomGenerique,
-                forme = m.forme, dosage = m.dosage, quantite = s.quantite
-            )
-        }
-        return ResponseEntity.ok(items)
+        return ResponseEntity.ok(stocks.map { toItem(it) })
     }
 
     // US14 — Entrée de stock
+    @Transactional
     @PostMapping("/entree")
     fun entree(@RequestBody r: MouvementRequest): ResponseEntity<Any> {
         val pid = currentPharmacieId()
@@ -56,16 +54,19 @@ class PharmacienStockController(
 
         val stock = stockRepository.findByPharmacieIdAndMedicamentId(pid, r.medicamentId)
             ?: Stock(pharmacieId = pid, medicamentId = r.medicamentId, quantite = 0)
-        stock.quantite += r.quantite
-        stockRepository.save(stock)
+
+        val avant = stock.quantite          // lu AVANT l'ajout
+        stock.quantite += r.quantite        // une seule fois
+        val saved = stockRepository.save(stock)
 
         mouvementRepository.save(
             MouvementStock(pharmacieId = pid, medicamentId = r.medicamentId,
                 type = TypeMouvement.ENTREE, quantite = r.quantite)
         )
-        return ResponseEntity.ok(mapOf("quantite" to stock.quantite))
-    }
 
+        if (avant == 0) events.publishEvent(StockReapprovisionne(r.medicamentId, pid))
+        return ResponseEntity.ok(toItem(saved))
+    }
     // US15 — Sortie de stock
     @PostMapping("/sortie")
     fun sortie(@RequestBody r: MouvementRequest): ResponseEntity<Any> {
@@ -85,6 +86,11 @@ class PharmacienStockController(
             MouvementStock(pharmacieId = pid, medicamentId = r.medicamentId,
                 type = TypeMouvement.SORTIE, quantite = r.quantite)
         )
-        return ResponseEntity.ok(mapOf("quantite" to stock.quantite))
+        return ResponseEntity.ok(toItem(stock))
+    }
+
+    private fun toItem(s: Stock): StockItemDto {
+        val m = medicamentRepository.findById(s.medicamentId).orElseThrow()
+        return StockItemDto(s.id!!, m.id!!, m.nomCommercial, m.nomGenerique, m.forme, m.dosage, s.quantite)
     }
 }
