@@ -30,6 +30,7 @@ class SecurityConfig(private val jwtAuthFilter: JwtAuthFilter) {
                 auth.requestMatchers(HttpMethod.POST, "/api/pharmacies/*/signalements").authenticated()
                 auth.requestMatchers(HttpMethod.POST, "/api/pharmacies/*/erreurs").authenticated()   // à ajouter
                 auth.requestMatchers("/api/favoris/**").authenticated()
+                auth.requestMatchers("/api/alertes/**", "/api/notifications/**").authenticated()
                 auth.anyRequest().permitAll() // la liste des pharmacies reste publique
             }
             .addFilterBefore(jwtAuthFilter, UsernamePasswordAuthenticationFilter::class.java)

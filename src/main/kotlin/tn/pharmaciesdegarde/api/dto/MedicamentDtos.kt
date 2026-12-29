@@ -17,6 +17,7 @@ data class PharmacieStockDto(
 )
 
 data class StockItemDto(
+    val stockId: Long,
     val medicamentId: Long,
     val nomCommercial: String,
     val nomGenerique: String,
