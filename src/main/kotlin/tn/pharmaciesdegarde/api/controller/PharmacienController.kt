@@ -5,16 +5,31 @@ import org.springframework.http.ResponseEntity
 import org.springframework.security.core.context.SecurityContextHolder
 import org.springframework.web.bind.annotation.*
 import tn.pharmaciesdegarde.api.dto.PharmacieUpdateRequest
+import tn.pharmaciesdegarde.api.entity.AuditLog
+import tn.pharmaciesdegarde.api.entity.Garde
+import tn.pharmaciesdegarde.api.entity.Notification
 import tn.pharmaciesdegarde.api.entity.Pharmacie
 import tn.pharmaciesdegarde.api.entity.Role
 import tn.pharmaciesdegarde.api.entity.SignalementPharmacie
 import tn.pharmaciesdegarde.api.entity.StatutCompte
+import tn.pharmaciesdegarde.api.entity.TypeGarde
 import tn.pharmaciesdegarde.api.entity.TypeSignalementPharmacie
+import tn.pharmaciesdegarde.api.repository.AuditLogRepository
 import tn.pharmaciesdegarde.api.repository.GardeRepository
+import tn.pharmaciesdegarde.api.repository.NotificationRepository
 import tn.pharmaciesdegarde.api.repository.PharmacieRepository
 import tn.pharmaciesdegarde.api.repository.SignalementPharmacieRepository
 import tn.pharmaciesdegarde.api.repository.UtilisateurRepository
 import tn.pharmaciesdegarde.api.service.FiabiliteService
+import tn.pharmaciesdegarde.api.service.GardeRules
+import java.time.LocalDateTime
+import java.time.format.DateTimeFormatter
+
+data class PharmacienGardeRequest(
+    val dateDebut: LocalDateTime,
+    val dateFin: LocalDateTime,
+    val type: TypeGarde
+)
 
 data class PharmacieLieeDto(
     val id: Long,
@@ -37,6 +52,8 @@ class PharmacienController(
     private val pharmacieRepository: PharmacieRepository,
     private val gardeRepository: GardeRepository,
     private val signalementRepository: SignalementPharmacieRepository,
+    private val notificationRepository: NotificationRepository,
+    private val auditLogRepository: AuditLogRepository,
     private val fiabiliteService: FiabiliteService
 ) {
 
@@ -103,6 +120,127 @@ class PharmacienController(
         val gardes = gardeRepository.findByPharmacieIdOrderByDateDebut(pid)
         fiabiliteService.appliquer(gardes.map { it.pharmacie })
         return ResponseEntity.ok(gardes)
+    }
+
+    // ─── Ajouter une garde à ma pharmacie + notifier les admins ───
+    @PostMapping("/mes-gardes")
+    fun addMaGarde(@RequestBody r: PharmacienGardeRequest): ResponseEntity<Any> {
+        val user = currentPharmacien()
+            ?: return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(mapOf("message" to "Non authentifié"))
+        if (user.statut != StatutCompte.VALIDE)
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).body(mapOf("message" to "Compte non validé"))
+        val pid = user.pharmacieId
+            ?: return ResponseEntity.status(HttpStatus.NOT_FOUND)
+                .body(mapOf("message" to "Aucune pharmacie associée"))
+        val pharmacie = pharmacieRepository.findById(pid).orElse(null)
+            ?: return ResponseEntity.status(HttpStatus.NOT_FOUND).body(mapOf("message" to "Pharmacie introuvable"))
+
+        if (!r.dateFin.isAfter(r.dateDebut))
+            return ResponseEntity.badRequest()
+                .body(mapOf("message" to "La date de fin doit être postérieure à la date de début"))
+
+        GardeRules.validate(r.type, r.dateDebut, r.dateFin)?.let { msg ->
+            return ResponseEntity.badRequest().body(mapOf("message" to msg))
+        }
+
+        if (gardeRepository.existsByPharmacieIdAndDateDebutLessThanAndDateFinGreaterThan(
+                pid, r.dateFin, r.dateDebut
+            )
+        ) {
+            return ResponseEntity.status(HttpStatus.CONFLICT)
+                .body(mapOf("message" to "Votre pharmacie a déjà une garde sur cette période"))
+        }
+
+        val saved = gardeRepository.save(
+            Garde(
+                pharmacie = pharmacie,
+                dateDebut = r.dateDebut,
+                dateFin = r.dateFin,
+                type = r.type
+            )
+        )
+        fiabiliteService.appliquer(listOf(saved.pharmacie))
+
+        val fmt = DateTimeFormatter.ofPattern("dd/MM HH:mm")
+        val msg = "Nouvelle garde ajoutée par ${user.nom} : ${pharmacie.nom} (${r.dateDebut.format(fmt)} → ${r.dateFin.format(fmt)})"
+        auditLogRepository.save(AuditLog(acteurEmail = user.email, action = "AJOUT_GARDE", details = msg))
+        utilisateurRepository.findByRoleAndStatut(Role.ADMIN, StatutCompte.VALIDE).forEach { admin ->
+            notificationRepository.save(
+                Notification(
+                    emailUtilisateur = admin.email,
+                    message = msg,
+                    medicamentId = 0L,
+                    pharmacieId = pid
+                )
+            )
+        }
+
+        return ResponseEntity.status(HttpStatus.CREATED).body(saved)
+    }
+
+    // ─── Modifier ma garde + notifier les admins ───
+    @PutMapping("/mes-gardes/{id}")
+    fun updateMaGarde(@PathVariable id: Long, @RequestBody r: PharmacienGardeRequest): ResponseEntity<Any> {
+        val user = currentPharmacien()
+            ?: return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(mapOf("message" to "Non authentifié"))
+        val pid = user.pharmacieId
+            ?: return ResponseEntity.status(HttpStatus.NOT_FOUND).body(mapOf("message" to "Aucune pharmacie associée"))
+        val garde = gardeRepository.findById(id).orElse(null)
+            ?: return ResponseEntity.status(HttpStatus.NOT_FOUND).body(mapOf("message" to "Garde introuvable"))
+        if (garde.pharmacie.id != pid)
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).body(mapOf("message" to "Action non autorisée"))
+        if (!r.dateFin.isAfter(r.dateDebut))
+            return ResponseEntity.badRequest().body(mapOf("message" to "La date de fin doit être postérieure à la date de début"))
+        GardeRules.validate(r.type, r.dateDebut, r.dateFin)?.let { msg ->
+            return ResponseEntity.badRequest().body(mapOf("message" to msg))
+        }
+        if (gardeRepository.existsByPharmacieIdAndDateDebutLessThanAndDateFinGreaterThanAndIdNot(
+                pid, r.dateFin, r.dateDebut, id
+            )
+        ) {
+            return ResponseEntity.status(HttpStatus.CONFLICT)
+                .body(mapOf("message" to "Votre pharmacie a déjà une garde sur cette période"))
+        }
+
+        garde.dateDebut = r.dateDebut
+        garde.dateFin = r.dateFin
+        garde.type = r.type
+        val saved = gardeRepository.save(garde)
+        fiabiliteService.appliquer(listOf(saved.pharmacie))
+
+        val fmt = DateTimeFormatter.ofPattern("dd/MM HH:mm")
+        val msg = "Garde modifiée par ${user.nom} : ${saved.pharmacie.nom} (${r.dateDebut.format(fmt)} → ${r.dateFin.format(fmt)})"
+        auditLogRepository.save(AuditLog(acteurEmail = user.email, action = "MODIF_GARDE", details = msg))
+        utilisateurRepository.findByRoleAndStatut(Role.ADMIN, StatutCompte.VALIDE).forEach { admin ->
+            notificationRepository.save(
+                Notification(emailUtilisateur = admin.email, message = msg, medicamentId = 0L, pharmacieId = pid)
+            )
+        }
+        return ResponseEntity.ok(saved)
+    }
+
+    // ─── Supprimer ma garde + notifier les admins ───
+    @DeleteMapping("/mes-gardes/{id}")
+    fun deleteMaGarde(@PathVariable id: Long): ResponseEntity<Any> {
+        val user = currentPharmacien()
+            ?: return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(mapOf("message" to "Non authentifié"))
+        val pid = user.pharmacieId
+            ?: return ResponseEntity.status(HttpStatus.NOT_FOUND).body(mapOf("message" to "Aucune pharmacie associée"))
+        val garde = gardeRepository.findById(id).orElse(null)
+            ?: return ResponseEntity.status(HttpStatus.NOT_FOUND).body(mapOf("message" to "Garde introuvable"))
+        if (garde.pharmacie.id != pid)
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).body(mapOf("message" to "Action non autorisée"))
+
+        val fmt = DateTimeFormatter.ofPattern("dd/MM HH:mm")
+        val msg = "Garde annulée par ${user.nom} : ${garde.pharmacie.nom} (${garde.dateDebut.format(fmt)} → ${garde.dateFin.format(fmt)})"
+        auditLogRepository.save(AuditLog(acteurEmail = user.email, action = "SUPPR_GARDE", details = msg))
+        gardeRepository.deleteById(id)
+        utilisateurRepository.findByRoleAndStatut(Role.ADMIN, StatutCompte.VALIDE).forEach { admin ->
+            notificationRepository.save(
+                Notification(emailUtilisateur = admin.email, message = msg, medicamentId = 0L, pharmacieId = pid)
+            )
+        }
+        return ResponseEntity.noContent().build()
     }
 
     // ─── Confirmer que ma pharmacie est ouverte ───

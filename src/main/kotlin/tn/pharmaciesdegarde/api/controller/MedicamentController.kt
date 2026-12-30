@@ -9,6 +9,7 @@ import tn.pharmaciesdegarde.api.dto.MedicamentDto
 import tn.pharmaciesdegarde.api.dto.PharmacieStockDto
 import tn.pharmaciesdegarde.api.entity.*
 import tn.pharmaciesdegarde.api.repository.*
+import tn.pharmaciesdegarde.api.service.FiabiliteService
 
 data class SignalementRequest(val type: TypeSignalementMedicament)
 
@@ -18,7 +19,10 @@ class MedicamentController(
     private val medicamentRepository: MedicamentRepository,
     private val stockRepository: StockRepository,
     private val pharmacieRepository: PharmacieRepository,
-    private val signalementRepository: SignalementMedicamentRepository
+    private val signalementRepository: SignalementMedicamentRepository,
+    private val utilisateurRepository: UtilisateurRepository,
+    private val notificationRepository: NotificationRepository,
+    private val fiabiliteService: FiabiliteService
 ) {
 
     @GetMapping
@@ -36,12 +40,20 @@ class MedicamentController(
                 .body(mapOf("message" to "Médicament introuvable"))
 
         val stocks = stockRepository.findByMedicamentIdAndQuantiteGreaterThan(id, 0)
+        val pharmacies = stocks.mapNotNull { s ->
+            pharmacieRepository.findById(s.pharmacieId).orElse(null)
+        }
+        fiabiliteService.appliquer(pharmacies)
+        val phMap = pharmacies.associateBy { it.id!! }
         val result = stocks.mapNotNull { s ->
-            val p = pharmacieRepository.findById(s.pharmacieId).orElse(null) ?: return@mapNotNull null
+            val p = phMap[s.pharmacieId] ?: return@mapNotNull null
             PharmacieStockDto(
                 pharmacieId = p.id!!, pharmacieNom = p.nom,
                 ville = p.ville, gouvernorat = p.gouvernorat,
-                quantite = s.quantite
+                quantite = s.quantite,
+                latitude = p.latitude,
+                longitude = p.longitude,
+                statut = p.statut.name
             )
         }
         return ResponseEntity.ok(result as Any)
@@ -90,6 +102,18 @@ class MedicamentController(
                 type = r.type
             )
         )
+        if (r.type == TypeSignalementMedicament.RUPTURE) {
+            utilisateurRepository.findByPharmacieId(pid)?.let { pharmacien ->
+                notificationRepository.save(
+                    Notification(
+                        emailUtilisateur = pharmacien.email,
+                        message = "Rupture signalée par un utilisateur : ${med.nomCommercial} ${med.dosage ?: ""}".trim(),
+                        medicamentId = id,
+                        pharmacieId = pid
+                    )
+                )
+            }
+        }
         return ResponseEntity.status(HttpStatus.CREATED)
             .body(mapOf("message" to "Signalement enregistré"))
     }

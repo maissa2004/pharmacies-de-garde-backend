@@ -58,6 +58,7 @@ class GardeController(
                 type = r.type
             )
         )
+        fiabiliteService.appliquer(listOf(saved.pharmacie))
         return ResponseEntity.status(HttpStatus.CREATED).body(saved)
     }
 

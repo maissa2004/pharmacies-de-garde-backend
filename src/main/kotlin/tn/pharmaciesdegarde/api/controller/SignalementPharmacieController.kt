@@ -15,7 +15,8 @@ data class SignalementPharmacieRequest(val type: TypeSignalementPharmacie)
 class SignalementPharmacieController(
     private val pharmacieRepository: PharmacieRepository,
     private val utilisateurRepository: UtilisateurRepository,
-    private val signalementRepository: SignalementPharmacieRepository
+    private val signalementRepository: SignalementPharmacieRepository,
+    private val notificationRepository: NotificationRepository
 ) {
     @PostMapping("/{id}/signalements")
     fun signaler(@PathVariable id: Long, @RequestBody r: SignalementPharmacieRequest): ResponseEntity<Any> {
@@ -40,6 +41,19 @@ class SignalementPharmacieController(
         signalementRepository.save(
             SignalementPharmacie(pharmacieId = id, emailUtilisateur = email, type = r.type, roleAuteur = role)
         )
+        if (r.type == TypeSignalementPharmacie.FERMEE && role == Role.UTILISATEUR) {
+            utilisateurRepository.findByPharmacieId(id)?.let { pharmacien ->
+                val nomPh = pharmacieRepository.findById(id).orElse(null)?.nom ?: ""
+                notificationRepository.save(
+                    Notification(
+                        emailUtilisateur = pharmacien.email,
+                        message = "Un utilisateur a signalé votre pharmacie ($nomPh) comme fermée.",
+                        medicamentId = 0L,
+                        pharmacieId = id
+                    )
+                )
+            }
+        }
         return reponse(HttpStatus.CREATED, "Merci, votre signalement est enregistré")
     }
 
