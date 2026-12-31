@@ -7,6 +7,7 @@ import org.springframework.web.bind.annotation.DeleteMapping
 import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.PathVariable
 import org.springframework.web.bind.annotation.PostMapping
+import org.springframework.web.bind.annotation.PutMapping
 import org.springframework.web.bind.annotation.RequestMapping
 import org.springframework.web.bind.annotation.RestController
 import tn.pharmaciesdegarde.api.repository.AlerteMedicamentRepository
@@ -47,4 +48,25 @@ class AlerteController(
     @GetMapping("/notifications")
     fun mesNotifications(user: Principal) =
         notifications.findByEmailUtilisateurOrderByDateDesc(user.name)
+
+    @GetMapping("/notifications/non-lues/count")
+    fun countNonLues(user: Principal): Map<String, Long> =
+        mapOf("count" to notifications.countByEmailUtilisateurAndLuFalse(user.name))
+
+    @PutMapping("/notifications/lire-tout")
+    fun marquerToutesLues(user: Principal): Map<String, Int> =
+        mapOf("updated" to notifications.marquerToutesLues(user.name))
+
+    @PutMapping("/notifications/{id}/lire")
+    fun marquerLue(@PathVariable id: Long, user: Principal): ResponseEntity<Any> {
+        val n = notifications.findById(id).orElse(null)
+            ?: return ResponseEntity.status(HttpStatus.NOT_FOUND).body(mapOf("message" to "Notification introuvable"))
+        if (n.emailUtilisateur != user.name)
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).body(mapOf("message" to "Accès refusé"))
+        if (!n.lu) {
+            n.lu = true
+            notifications.save(n)
+        }
+        return ResponseEntity.ok(mapOf("message" to "Notification marquée comme lue"))
+    }
 }

@@ -1,14 +1,15 @@
 package tn.pharmaciesdegarde.api.controller
 
-import org.springframework.boot.context.properties.bind.Bindable.mapOf
 import org.springframework.dao.DataIntegrityViolationException
 import org.springframework.http.HttpStatus
 import org.springframework.http.ResponseEntity
 import org.springframework.security.crypto.password.PasswordEncoder
 import org.springframework.web.bind.annotation.PostMapping
+import org.springframework.web.bind.annotation.PutMapping
 import org.springframework.web.bind.annotation.RequestBody
 import org.springframework.web.bind.annotation.RequestMapping
 import org.springframework.web.bind.annotation.RestController
+import java.security.Principal
 import tn.pharmaciesdegarde.api.config.JwtService
 import tn.pharmaciesdegarde.api.entity.Role
 import tn.pharmaciesdegarde.api.entity.StatutCompte
@@ -17,6 +18,12 @@ import tn.pharmaciesdegarde.api.repository.UtilisateurRepository
 
 data class LoginRequest(val email: String, val password: String)
 data class LoginResponse(val token: String, val email: String, val nom: String, val role: String)
+data class UpdateProfileRequest(
+    val nom: String? = null,
+    val ancienMotDePasse: String? = null,
+    val nouveauMotDePasse: String? = null
+)
+data class UserProfileResponse(val email: String, val nom: String, val role: String)
 data class RegisterRequest(val nom: String, val email: String, val password: String)
 data class RegisterPharmacienRequest(
     val nom: String,
@@ -138,6 +145,36 @@ class AuthController(
                 "email" to user.email
             )
         )
+    }
+
+    @PutMapping("/me")
+    fun updateMe(@RequestBody r: UpdateProfileRequest, principal: Principal?): ResponseEntity<Any> {
+        val email = principal?.name
+            ?: return error(HttpStatus.UNAUTHORIZED, "Non authentifié")
+        val user = utilisateurRepository.findByEmail(email)
+            ?: return error(HttpStatus.NOT_FOUND, "Utilisateur introuvable")
+
+        val newNom = r.nom?.trim()
+        if (newNom != null) {
+            if (newNom.length !in 2..100)
+                return error(HttpStatus.BAD_REQUEST, "Le nom doit contenir entre 2 et 100 caractères")
+            user.nom = newNom
+        }
+
+        val newPwd = r.nouveauMotDePasse
+        if (!newPwd.isNullOrEmpty()) {
+            val oldPwd = r.ancienMotDePasse ?: ""
+            if (!passwordEncoder.matches(oldPwd, user.passwordHash))
+                return error(HttpStatus.BAD_REQUEST, "Ancien mot de passe incorrect")
+            if (newPwd.length < 8)
+                return error(HttpStatus.BAD_REQUEST, "Le nouveau mot de passe doit contenir 8 caractères minimum")
+            if (newPwd.toByteArray().size > 72)
+                return error(HttpStatus.BAD_REQUEST, "Le mot de passe est trop long (72 caractères maximum)")
+            user.passwordHash = passwordEncoder.encode(newPwd)!!
+        }
+
+        val saved = utilisateurRepository.save(user)
+        return ResponseEntity.ok(UserProfileResponse(saved.email, saved.nom, saved.role.name))
     }
 
     private fun error(status: HttpStatus, message: String): ResponseEntity<Any> =
